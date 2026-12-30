@@ -20,6 +20,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -28,7 +29,11 @@ import java.util.concurrent.TimeUnit;
 
 public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     public void downloadNow(Context context, FeedItem item, boolean ignoreConstraints) {
-        OneTimeWorkRequest.Builder workRequest = getRequest(context, item);
+        boolean enqueue = !item.isTagged(FeedItem.TAG_QUEUE) && UserPreferences.enqueueDownloadedEpisodes();
+        if (enqueue) {
+            DBWriter.addQueueItem(context, item);
+        }
+        OneTimeWorkRequest.Builder workRequest = getRequest(item, enqueue);
         workRequest.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST);
         if (ignoreConstraints) {
             workRequest.setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build());
@@ -40,22 +45,38 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     }
 
     public void download(Context context, FeedItem item) {
-        if (item.isDownloaded()) {
-            return;
-        }
-        OneTimeWorkRequest.Builder workRequest = getRequest(context, item);
-        workRequest.setConstraints(getConstraints());
-        WorkManager.getInstance(context).enqueueUniqueWork(item.getMedia().getDownloadUrl(),
-                ExistingWorkPolicy.KEEP, workRequest.build());
+        downloadAll(context, Collections.singletonList(item));
     }
 
-    private static OneTimeWorkRequest.Builder getRequest(Context context, FeedItem item) {
+    @Override
+    public void downloadAll(Context context, List<FeedItem> items) {
+        LinkedHashSet<FeedItem> toEnqueue = new LinkedHashSet<>();
+        if (UserPreferences.enqueueDownloadedEpisodes()) {
+            for (FeedItem item : items) {
+                if (!item.isDownloaded() && !item.isTagged(FeedItem.TAG_QUEUE)) {
+                    toEnqueue.add(item);
+                }
+            }
+            if (!toEnqueue.isEmpty()) {
+                DBWriter.addQueueItem(context, toEnqueue.toArray(new FeedItem[0]));
+            }
+        }
+        for (FeedItem item : items) {
+            if (!item.isDownloaded()) {
+                OneTimeWorkRequest.Builder request = getRequest(item, toEnqueue.contains(item));
+                request.setConstraints(getConstraints());
+                WorkManager.getInstance(context).enqueueUniqueWork(item.getMedia().getDownloadUrl(),
+                        ExistingWorkPolicy.KEEP, request.build());
+            }
+        }
+    }
+
+    private static OneTimeWorkRequest.Builder getRequest(FeedItem item, boolean enqueue) {
         OneTimeWorkRequest.Builder workRequest = new OneTimeWorkRequest.Builder(EpisodeDownloadWorker.class)
                 .setInitialDelay(0L, TimeUnit.MILLISECONDS)
                 .addTag(DownloadServiceInterface.WORK_TAG)
                 .addTag(DownloadServiceInterface.WORK_TAG_EPISODE_URL + item.getMedia().getDownloadUrl());
-        if (!item.isTagged(FeedItem.TAG_QUEUE) && UserPreferences.enqueueDownloadedEpisodes()) {
-            DBWriter.addQueueItem(context, item);
+        if (enqueue) {
             workRequest.addTag(DownloadServiceInterface.WORK_DATA_WAS_QUEUED);
         }
         workRequest.setInputData(new Data.Builder().putLong(WORK_DATA_MEDIA_ID, item.getMedia().getId()).build());
