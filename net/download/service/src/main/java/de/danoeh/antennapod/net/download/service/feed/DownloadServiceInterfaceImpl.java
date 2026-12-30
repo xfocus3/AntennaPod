@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 
 public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     public void downloadNow(Context context, FeedItem item, boolean ignoreConstraints) {
-        boolean enqueue = !item.isTagged(FeedItem.TAG_QUEUE) && UserPreferences.enqueueDownloadedEpisodes();
+        boolean enqueue = shouldEnqueue(item);
         if (enqueue) {
             DBWriter.addQueueItem(context, item);
         }
@@ -43,21 +43,27 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     }
 
     public void download(Context context, FeedItem item) {
-        downloadAll(context, Collections.singletonList(item));
+        downloadAll(context, Collections.singletonList(item), false);
     }
 
     @Override
     public void downloadAll(Context context, List<FeedItem> items) {
+        downloadAll(context, items, true);
+    }
+
+    private static boolean shouldEnqueue(FeedItem item) {
+        return !item.isTagged(FeedItem.TAG_QUEUE) && UserPreferences.enqueueDownloadedEpisodes();
+    }
+
+    private void downloadAll(Context context, List<FeedItem> items, boolean automatic) {
         LinkedHashSet<FeedItem> toEnqueue = new LinkedHashSet<>();
-        if (UserPreferences.enqueueDownloadedEpisodes()) {
-            for (FeedItem item : items) {
-                if (!item.isDownloaded() && !item.isTagged(FeedItem.TAG_QUEUE)) {
-                    toEnqueue.add(item);
-                }
+        for (FeedItem item : items) {
+            if (!item.isDownloaded() && shouldEnqueue(item)) {
+                toEnqueue.add(item);
             }
-            if (!toEnqueue.isEmpty()) {
-                DBWriter.addQueueItem(context, toEnqueue.toArray(new FeedItem[0]));
-            }
+        }
+        if (!toEnqueue.isEmpty()) {
+            DBWriter.addQueueItem(context, automatic, toEnqueue.toArray(new FeedItem[0]));
         }
         for (FeedItem item : items) {
             if (!item.isDownloaded()) {
