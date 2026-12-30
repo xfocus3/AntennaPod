@@ -1111,23 +1111,15 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
-    public void setFeedItems(int oldState, int newState) {
-        setFeedItems(oldState, newState, 0);
-    }
-
-    public void setFeedItems(int oldState, int newState, long feedId) {
-        String sql = "UPDATE " + TABLE_NAME_FEED_ITEMS + " SET " + KEY_READ + "=" + newState;
-        if (oldState == FeedItem.NEW && newState == FeedItem.UNPLAYED) {
-            sql += ", " + KEY_INBOX_DISMISSED + "=1";
-        }
+    public void removeFromInbox(long feedId) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_READ, FeedItem.UNPLAYED);
+        values.put(KEY_INBOX_DISMISSED, true);
+        String where = KEY_READ + "=" + FeedItem.NEW;
         if (feedId > 0) {
-            sql += " WHERE " + KEY_FEED + "=" + feedId;
+            where += " AND " + KEY_FEED + "=" + feedId;
         }
-        if (FeedItem.NEW <= oldState && oldState <= FeedItem.PLAYED) {
-            sql += feedId > 0 ? " AND " : " WHERE ";
-            sql += KEY_READ + "=" + oldState;
-        }
-        db.execSQL(sql);
+        db.update(TABLE_NAME_FEED_ITEMS, values, where, null);
     }
 
     public final Cursor getEpisodesCursor(int offset, int limit, FeedItemFilter filter, SortOrder sortOrder) {
@@ -1140,37 +1132,41 @@ public class PodDBAdapter {
     }
 
     public final Cursor getAutoDownloadCandidatesCursor(boolean globalAutoDownloadEnabled, boolean includeQueue,
-                                                        boolean oldestFirst, int offset, int limit) {
+                                                        int offset, int limit) {
         String feedAutoDownloadCondition = globalAutoDownloadEnabled
                 ? "!=" + FeedPreferences.AutoDownloadSetting.DISABLED.code
                 : "=" + FeedPreferences.AutoDownloadSetting.ENABLED.code;
-        String feedHasAutoDownload = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
-                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
-                + " WHERE " + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED
-                + " AND " + KEY_AUTO_DOWNLOAD_ENABLED + feedAutoDownloadCondition
-                + " AND " + KEY_AUTO_DOWNLOAD_OLDEST_FIRST + "=" + (oldestFirst ? 1 : 0) + ")";
-        String feedIsNotLocal = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
-                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
-                + " WHERE " + KEY_DOWNLOAD_URL + " IS NULL OR " + KEY_DOWNLOAD_URL
-                + " NOT LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')";
+        String feedHasAutoDownload = TABLE_NAME_FEEDS + "." + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED
+                + " AND " + TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_ENABLED + feedAutoDownloadCondition;
+        String feedUrl = TABLE_NAME_FEEDS + "." + KEY_DOWNLOAD_URL;
         String queueCondition = includeQueue ? " OR " + SELECT_KEY_IS_IN_QUEUE : "";
         String queueJoin = includeQueue ? " LEFT JOIN " + TABLE_NAME_QUEUE
                 + " ON " + TABLE_NAME_QUEUE + "." + KEY_FEEDITEM + "=" + TABLE_NAME_FEED_ITEMS + "." + KEY_ID : "";
-        String queueOrder = includeQueue ? TABLE_NAME_QUEUE + "." + KEY_ID + " ASC, " : "";
-        String state = oldestFirst
-                ? " IN (" + FeedItem.NEW + "," + FeedItem.UNPLAYED + ") AND " + KEY_INBOX_DISMISSED + "=0"
-                : "=" + FeedItem.NEW;
-        String order = oldestFirst ? " ASC, " + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " ASC" : " DESC";
+        String queuePosition = includeQueue ? TABLE_NAME_QUEUE + "." + KEY_ID : "NULL";
+        String oldestFirst = TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_OLDEST_FIRST;
+        String state = TABLE_NAME_FEED_ITEMS + "." + KEY_READ;
+        String date = TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE;
         final String query = SELECT_FEED_ITEMS_AND_MEDIA + queueJoin
+                + " JOIN " + TABLE_NAME_FEEDS + " ON " + TABLE_NAME_FEEDS + "." + KEY_ID
+                + "=" + TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
                 + " WHERE " + TABLE_NAME_FEED_ITEMS + "." + KEY_AUTO_DOWNLOAD_ENABLED + "!=0"
                 + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_ID + " IS NOT NULL"
                 + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_DATE + "=0"
-                + " AND " + feedIsNotLocal
-                + " AND ((" + TABLE_NAME_FEED_ITEMS + "." + KEY_READ + state
-                + " AND " + feedHasAutoDownload + ")" + queueCondition + ")"
-                + " ORDER BY " + queueOrder + TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE + order
+                + " AND (" + feedUrl + " IS NULL OR " + feedUrl + " NOT LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')"
+                + " AND ((" + feedHasAutoDownload + " AND (" + state + "=" + FeedItem.NEW
+                + " OR (" + oldestFirst + "=1 AND " + state + "=" + FeedItem.UNPLAYED
+                + " AND " + KEY_INBOX_DISMISSED + "=0)))" + queueCondition + ")"
+                + " ORDER BY " + oldestFirst + ", CASE WHEN " + oldestFirst + "=1 THEN " + date
+                + " ELSE " + queuePosition + " END ASC, " + date + " DESC, "
+                + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " ASC"
                 + " LIMIT " + offset + ", " + limit;
         return db.rawQuery(query, null);
+    }
+
+    public final Cursor getDownloadedEpisodeUrlsCursor() {
+        String filter = FeedItemFilterQuery.generateFrom(new FeedItemFilter(FeedItemFilter.DOWNLOADED));
+        return db.rawQuery("SELECT " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_URL
+                + " FROM " + TABLE_NAME_FEED_ITEMS + JOIN_FEED_ITEM_AND_MEDIA + " WHERE " + filter, null);
     }
 
     public final Cursor getEpisodeCountCursor(FeedItemFilter filter) {

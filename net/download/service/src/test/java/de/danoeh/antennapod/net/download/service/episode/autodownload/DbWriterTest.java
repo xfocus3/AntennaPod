@@ -166,12 +166,12 @@ public class DbWriterTest {
             }
         });
 
-        DBWriter.finishPlayback(context, item, false, false).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, false, null).get(TIMEOUT, TimeUnit.SECONDS);
         assertTrue(downloadsAtRefill.isEmpty());
         assertTrue(dest.exists());
-        DBWriter.finishPlayback(context, item, true, false).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, true, null).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(true), downloadsAtRefill);
-        DBWriter.finishPlayback(context, item, true, true).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, true, item.getMedia()).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(true, false), downloadsAtRefill);
         assertFalse(dest.exists());
     }
@@ -217,12 +217,17 @@ public class DbWriterTest {
         withPodDB(adapter -> adapter.setCompleteFeed(feed));
         DBWriter.removeFromInbox(List.of(items.get(0))).get(TIMEOUT, TimeUnit.SECONDS);
         DBWriter.markItemsPlayed(FeedItem.UNPLAYED, false, List.of(items.get(1))).get(TIMEOUT, TimeUnit.SECONDS);
+        Feed control = DbTestUtils.saveFeedlist(1, 1, true).get(0);
+        FeedItem untouched = control.getItems().get(0);
+        untouched.setNew();
+        withPodDB(adapter -> adapter.setCompleteFeed(control));
         DBWriter.removeFeedNewFlag(feed.getId()).get(TIMEOUT, TimeUnit.SECONDS);
+        assertTrue(DBReader.getFeedItem(untouched.getId()).isNew());
         assertEquals(List.of(items.get(0).getId(), items.get(2).getId()), dismissedIds());
         DBWriter.markItemsPlayed(FeedItem.NEW, false, List.of(items.get(0))).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(items.get(2).getId()), dismissedIds());
         DBWriter.removeAllNewFlags().get(TIMEOUT, TimeUnit.SECONDS);
-        assertEquals(List.of(items.get(0).getId(), items.get(2).getId()), dismissedIds());
+        assertEquals(List.of(items.get(0).getId(), items.get(2).getId(), untouched.getId()), dismissedIds());
     }
 
     private List<Long> dismissedIds() {
@@ -276,6 +281,18 @@ public class DbWriterTest {
         assertFalse(media.isDownloaded());
         assertNull(media.getLocalFileUrl());
         Awaitility.await().timeout(2, TimeUnit.SECONDS).until(() -> DBReader.getQueue().isEmpty());
+    }
+
+    @Test
+    public void insertsOlderDownloadsBeforeNewerQueuedEpisodesAtBack() throws Exception {
+        UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.BACK);
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem oldest = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        oldest.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        withPodDB(adapter -> adapter.setQueue(feed.getItems().subList(1, 3)));
+
+        DBWriter.addQueueItem(context, true, oldest).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(feed.getItems(), DBReader.getQueue());
     }
 
     @Test

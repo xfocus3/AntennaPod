@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -388,8 +389,8 @@ public class DBWriter {
             List<FeedItem>  markAsUnplayed = new ArrayList<>();
             List<QueueEvent> events = new ArrayList<>();
             List<FeedItem> updatedItems = new ArrayList<>();
-            ItemEnqueuePositionCalculator positionCalculator =
-                    new ItemEnqueuePositionCalculator(UserPreferences.getEnqueueLocation());
+            UserPreferences.EnqueueLocation location = UserPreferences.getEnqueueLocation();
+            ItemEnqueuePositionCalculator positionCalculator = new ItemEnqueuePositionCalculator(location);
             FeedMedia currentlyPlaying = DBReader.getFeedMedia(PlaybackPreferences.getCurrentlyPlayingFeedMediaId());
             int insertPosition = positionCalculator.calcPosition(queue, currentlyPlaying);
             for (FeedItem item : items) {
@@ -398,19 +399,25 @@ public class DBWriter {
                 } else if (!item.hasMedia()) {
                     continue;
                 }
+                if (automatic && location == UserPreferences.EnqueueLocation.RANDOM && !updatedItems.isEmpty()) {
+                    insertPosition = positionCalculator.calcPosition(queue, currentlyPlaying);
+                }
+                int position = insertPosition;
                 if (automatic && item.getFeed().getPreferences() != null
                         && item.getFeed().getPreferences().isAutoDownloadOldestFirst()) {
-                    insertPosition = afterOlderEpisodes(queue, item, insertPosition);
+                    position = chronologicalPosition(queue, item, insertPosition);
                 }
-                queue.add(insertPosition, item);
-                events.add(QueueEvent.added(item, insertPosition));
+                queue.add(position, item);
+                events.add(QueueEvent.added(item, position));
 
                 item.addTag(FeedItem.TAG_QUEUE);
                 updatedItems.add(item);
                 if (item.isNew()) {
                     markAsUnplayed.add(item);
                 }
-                insertPosition++;
+                if (position <= insertPosition) {
+                    insertPosition++;
+                }
             }
             if (!updatedItems.isEmpty()) {
                 applySortOrder(queue, events);
@@ -426,13 +433,19 @@ public class DBWriter {
         });
     }
 
-    private static int afterOlderEpisodes(List<FeedItem> queue, FeedItem item, int position) {
-        for (int i = queue.size() - 1; i >= position; i--) {
+    private static int chronologicalPosition(List<FeedItem> queue, FeedItem item, int position) {
+        Date date = item.getPubDate();
+        for (int i = 0; i < queue.size(); i++) {
             FeedItem queued = queue.get(i);
-            if (queued.getFeedId() == item.getFeedId() && (queued.getPubDate() == null
-                    || (item.getPubDate() != null && !queued.getPubDate().after(item.getPubDate())))) {
-                return i + 1;
+            if (queued.getFeedId() != item.getFeedId()) {
+                continue;
             }
+            Date queuedDate = queued.getPubDate();
+            if ((queuedDate != null && (date == null || queuedDate.after(date)))
+                    || (Objects.equals(date, queuedDate) && queued.getId() > item.getId())) {
+                return Math.min(position, i);
+            }
+            position = Math.max(position, i + 1);
         }
         return position;
     }
@@ -494,13 +507,14 @@ public class DBWriter {
         return runOnDbThread(() -> removeQueueItemSynchronous(context, performAutoDownload, itemIds));
     }
 
-    public static Future<?> finishPlayback(Context context, FeedItem item, boolean ended, boolean deleteMedia) {
+    public static Future<?> finishPlayback(Context context, FeedItem item, boolean completed,
+                                           @Nullable FeedMedia mediaToDelete) {
         return runOnDbThread(() -> {
             removeQueueItemSynchronous(context, false, item.getId());
-            if (deleteMedia) {
-                deleteFeedMediaOfItem(context, item.getMedia());
+            if (mediaToDelete != null) {
+                deleteFeedMediaOfItem(context, mediaToDelete);
             }
-            if (ended) {
+            if (completed) {
                 AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
             }
         });
@@ -710,7 +724,7 @@ public class DBWriter {
         return runOnDbThread(() -> {
             final PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
-            adapter.setFeedItems(FeedItem.NEW, FeedItem.UNPLAYED, feedId);
+            adapter.removeFromInbox(feedId);
             adapter.close();
             EventBus.getDefault().post(new FeedItemEvent(Collections.emptyList(), true));
         });
@@ -723,7 +737,7 @@ public class DBWriter {
         return runOnDbThread(() -> {
             final PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
-            adapter.setFeedItems(FeedItem.NEW, FeedItem.UNPLAYED);
+            adapter.removeFromInbox(0);
             adapter.close();
             EventBus.getDefault().post(new FeedItemEvent(Collections.emptyList(), true));
         });

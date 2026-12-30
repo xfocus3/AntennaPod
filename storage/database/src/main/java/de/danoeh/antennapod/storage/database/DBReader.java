@@ -246,26 +246,34 @@ public final class DBReader {
     @NonNull
     public static synchronized List<FeedItem> getAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
                                                                          boolean includeQueue) {
-        return getAutoDownloadCandidates(globalAutoDownloadEnabled, includeQueue, false, 0, -1);
+        return getAutoDownloadCandidates(globalAutoDownloadEnabled, includeQueue, 0, -1);
     }
 
-    public static List<FeedItem> getOldestAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
-                                                                 int offset, int limit) {
-        return getAutoDownloadCandidates(globalAutoDownloadEnabled, false, true, offset, limit);
-    }
-
-    private static synchronized List<FeedItem> getAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
-            boolean includeQueue, boolean oldestFirst, int offset, int limit) {
+    public static synchronized List<FeedItem> getAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
+                                                                        boolean includeQueue, int offset, int limit) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
         try (FeedItemCursor cursor = new FeedItemCursor(
-                adapter.getAutoDownloadCandidatesCursor(globalAutoDownloadEnabled, includeQueue,
-                        oldestFirst, offset, limit))) {
+                adapter.getAutoDownloadCandidatesCursor(globalAutoDownloadEnabled, includeQueue, offset, limit))) {
             List<FeedItem> items = extractItemlistFromCursor(cursor);
             if (!items.isEmpty()) {
                 loadFeedDataOfFeedItemList(items);
             }
             return items;
+        } finally {
+            adapter.close();
+        }
+    }
+
+    public static synchronized List<String> getDownloadedEpisodeUrls() {
+        PodDBAdapter adapter = PodDBAdapter.getInstance();
+        adapter.open();
+        try (Cursor cursor = adapter.getDownloadedEpisodeUrlsCursor()) {
+            List<String> urls = new ArrayList<>(cursor.getCount());
+            while (cursor.moveToNext()) {
+                urls.add(cursor.getString(0));
+            }
+            return urls;
         } finally {
             adapter.close();
         }

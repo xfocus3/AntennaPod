@@ -46,10 +46,11 @@ public abstract class PlayableUtils {
         boolean almostEnded = media.getDuration() > 0
                 && media.getPosition() >= media.getDuration() - smartMarkAsPlayedSecs * 1000;
 
-        SynchronizationQueue.getInstance().enqueueEpisodePlayed(media, startPosition, ended || almostEnded);
+        boolean completed = ended || almostEnded;
+        SynchronizationQueue.getInstance().enqueueEpisodePlayed(media, startPosition, completed);
         if (item != null) {
-            if (ended || almostEnded || (skipped && !UserPreferences.shouldSkipKeepEpisode())) {
-                DBWriter.markItemsPlayed(FeedItem.PLAYED, ended || almostEnded, Collections.singletonList(item));
+            if (completed || (skipped && !UserPreferences.shouldSkipKeepEpisode())) {
+                DBWriter.markItemsPlayed(FeedItem.PLAYED, completed, Collections.singletonList(item));
                 // Reload, the feed preferences might have changed since the media was loaded
                 Feed feed = DBReader.getFeed(item.getFeedId(), false, 0, 0);
                 if (feed == null || feed.getPreferences() == null) {
@@ -62,7 +63,7 @@ public abstract class PlayableUtils {
                         || (action == FeedPreferences.AutoDeleteAction.GLOBAL && autoDeleteEnabledGlobally);
                 boolean keepFavorite = item.isTagged(FeedItem.TAG_FAVORITE)
                         && UserPreferences.shouldFavoriteKeepEpisode();
-                DBWriter.finishPlayback(context, item, ended, shouldAutoDelete && !keepFavorite);
+                DBWriter.finishPlayback(context, item, completed, shouldAutoDelete && !keepFavorite ? media : null);
             }
         }
         if (ended || wasPlayed) {

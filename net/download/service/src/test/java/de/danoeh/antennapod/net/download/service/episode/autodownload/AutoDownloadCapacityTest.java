@@ -18,7 +18,6 @@ import de.danoeh.antennapod.storage.database.PodDBAdapter;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.ArgumentCaptor;
 import org.robolectric.RobolectricTestRunner;
 
 import java.util.List;
@@ -27,6 +26,7 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.anyList;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
@@ -38,6 +38,13 @@ import static org.mockito.Mockito.when;
 public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
     private final Context context = InstrumentationRegistry.getInstrumentation().getContext();
     private final DownloadServiceInterface service = spy(new DownloadServiceInterfaceStub());
+
+    @Test
+    public void skipsSchedulingIfActiveDownloadsAreUnknown() {
+        save(newFeed(2));
+        when(service.getActiveDownloadUrls(context)).thenReturn(null);
+        assertDownloads(2);
+    }
 
     @Test
     public void reducingLimitBelowDownloadedCountDoesNotScheduleMore() {
@@ -61,6 +68,24 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
         save(feed);
         when(service.getActiveDownloadUrls(context)).thenReturn(Set.of("url2"));
         assertDownloads(2, feed.getItems().get(1));
+    }
+
+    @Test
+    public void completedDownloadStillRunningConsumesOnlyOneSlot() {
+        Feed feed = newFeed(3);
+        feed.getItems().get(2).getMedia().setDownloaded(true, 1);
+        save(feed);
+        when(service.getActiveDownloadUrls(context)).thenReturn(Set.of("url2"));
+        assertDownloads(2, feed.getItems().get(1));
+    }
+
+    @Test
+    public void skipsAnEnclosureAlreadyInTheCache() {
+        Feed feed = newFeed(3);
+        feed.getItems().get(1).getMedia().updateFromOther(feed.getItems().get(2).getMedia());
+        feed.getItems().get(2).getMedia().setDownloaded(true, 1);
+        save(feed);
+        assertDownloads(2, feed.getItems().get(0));
     }
 
     @Test
@@ -119,6 +144,52 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
     }
 
     @Test
+    public void queuedEpisodesRespectOldestFirstWithOneFreeSlot() {
+        Feed feed = newFeed(3);
+        feed.getPreferences().setAutoDownloadOldestFirst(true);
+        feed.getItems().forEach(item -> item.setPlayed(false));
+        save(feed);
+        PodDBAdapter adapter = PodDBAdapter.getInstance();
+        adapter.open();
+        adapter.setQueue(feed.getItems());
+        adapter.close();
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(UserPreferences.PREF_AUTODL_QUEUE, true).commit();
+        assertDownloads(1, feed.getItems().get(0));
+    }
+
+    @Test
+    public void regularQueueKeepsItsOrderBeforeOldestFirstDownloads() {
+        Feed regular = newFeed(5);
+        regular.getItems().forEach(item -> item.setPlayed(false));
+        save(regular);
+        Feed history = newFeed(3);
+        history.getPreferences().setAutoDownloadOldestFirst(true);
+        history.getItems().forEach(item -> item.setPlayed(false));
+        save(history);
+        List<FeedItem> queued = regular.getItems();
+        List<FeedItem> archive = history.getItems();
+        PodDBAdapter adapter = PodDBAdapter.getInstance();
+        adapter.open();
+        adapter.setQueue(List.of(archive.get(2), queued.get(3), archive.get(0), queued.get(4)));
+        adapter.close();
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(UserPreferences.PREF_AUTODL_QUEUE, true).commit();
+
+        assertDownloads(4, queued.get(3), queued.get(4), archive.get(0), archive.get(1));
+    }
+
+    @Test
+    public void oldestFirstBreaksDateTiesById() {
+        Feed feed = newFeed(3);
+        feed.getPreferences().setAutoDownloadOldestFirst(true);
+        List<FeedItem> items = feed.getItems();
+        items.get(1).setPubDate(items.get(0).getPubDate());
+        save(feed);
+        assertDownloads(2, items.get(0), items.get(1));
+    }
+
+    @Test
     public void oldestFirstDoesNotEnableDisabledFeed() {
         Feed feed = newFeed(2);
         feed.getPreferences().setAutoDownloadOldestFirst(true);
@@ -146,7 +217,6 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
     private void assertDownloads(int size, FeedItem... expected) {
         PreferenceManager.getDefaultSharedPreferences(context).edit()
                 .putBoolean(UserPreferences.PREF_AUTODL_GLOBAL, false)
-                .putBoolean(UserPreferences.PREF_AUTODL_QUEUE, false)
                 .putString(UserPreferences.PREF_EPISODE_CLEANUP, Integer.toString(UserPreferences.EPISODE_CLEANUP_NULL))
                 .putString(UserPreferences.PREF_EPISODE_CACHE_SIZE, Integer.toString(size)).commit();
         DownloadServiceInterface previous = DownloadServiceInterface.get();
@@ -156,9 +226,10 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
             network.when(NetworkUtils::isAutoDownloadAllowed).thenReturn(true);
             power.when(() -> AutomaticDownloadAlgorithm.deviceCharging(context)).thenReturn(true);
             new AutomaticDownloadAlgorithm().autoDownloadUndownloadedItems(context).run();
-            ArgumentCaptor<FeedItem> requests = ArgumentCaptor.forClass(FeedItem.class);
-            verify(service, times(expected.length)).download(eq(context), requests.capture());
-            assertEquals(List.of(expected), requests.getAllValues());
+            verify(service, times(expected.length == 0 ? 0 : 1)).downloadAll(eq(context), anyList());
+            if (expected.length > 0) {
+                verify(service).downloadAll(context, List.of(expected));
+            }
         } finally {
             DownloadServiceInterface.setImpl(previous);
         }
