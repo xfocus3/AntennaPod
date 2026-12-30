@@ -475,13 +475,14 @@ public class DBWriter {
         return runOnDbThread(() -> removeQueueItemSynchronous(context, performAutoDownload, itemIds));
     }
 
-    public static Future<?> finishPlayback(Context context, FeedItem item, boolean ended, boolean deleteMedia) {
+    public static Future<?> finishPlayback(Context context, FeedItem item, boolean completed,
+                                           @Nullable FeedMedia mediaToDelete) {
         return runOnDbThread(() -> {
             removeQueueItemSynchronous(context, false, item.getId());
-            if (deleteMedia) {
-                deleteFeedMediaOfItem(context, item.getMedia());
+            if (mediaToDelete != null) {
+                deleteFeedMediaOfItem(context, mediaToDelete);
             }
-            if (ended) {
+            if (completed) {
                 AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
             }
         });

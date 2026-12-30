@@ -154,12 +154,12 @@ public class DbWriterTest {
             }
         });
 
-        DBWriter.finishPlayback(context, item, false, false).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, false, null).get(TIMEOUT, TimeUnit.SECONDS);
         assertTrue(downloadsAtRefill.isEmpty());
         assertTrue(dest.exists());
-        DBWriter.finishPlayback(context, item, true, false).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, true, null).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(true), downloadsAtRefill);
-        DBWriter.finishPlayback(context, item, true, true).get(TIMEOUT, TimeUnit.SECONDS);
+        DBWriter.finishPlayback(context, item, true, item.getMedia()).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(true, false), downloadsAtRefill);
         assertFalse(dest.exists());
     }
