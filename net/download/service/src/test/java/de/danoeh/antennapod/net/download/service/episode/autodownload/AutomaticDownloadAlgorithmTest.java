@@ -11,6 +11,7 @@ import java.util.List;
 import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedFilter;
 import de.danoeh.antennapod.model.feed.FeedItem;
+import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.model.feed.VolumeAdaptionSetting;
 import de.danoeh.antennapod.net.common.NetworkUtils;
@@ -67,13 +68,14 @@ public class AutomaticDownloadAlgorithmTest extends DbReaderTest.TestBase {
 
     @Test
     public void downloadsEligibleNewEpisodesBeforeQueuedEpisodesFromDisabledOrArchivedFeeds() {
-        List<Feed> feeds = DbTestUtils.saveFeedlist(3, 1, true);
+        List<Feed> feeds = DbTestUtils.saveFeedlist(3, 1, false);
         for (int i = 0; i < feeds.size(); i++) {
             Feed feed = feeds.get(i);
             feed.setPreferences(new FeedPreferences(feed.getId(), FeedPreferences.AutoDownloadSetting.ENABLED,
                     FeedPreferences.AutoDeleteAction.GLOBAL, VolumeAdaptionSetting.OFF,
                     FeedPreferences.NewEpisodesAction.GLOBAL, null, null));
             FeedItem item = feed.getItems().get(0);
+            item.setMedia(new FeedMedia(item, "url" + i, 1, "audio/mp3"));
             item.setPubDate(new Date(i + 1));
         }
         feeds.get(1).getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.DISABLED);

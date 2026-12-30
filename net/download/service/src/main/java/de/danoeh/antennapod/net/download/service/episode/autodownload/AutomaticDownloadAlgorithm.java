@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Set;
 
 import de.danoeh.antennapod.model.feed.FeedItem;
-import de.danoeh.antennapod.model.feed.FeedItemFilter;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
 import de.danoeh.antennapod.storage.database.DBReader;
@@ -51,6 +50,19 @@ public class AutomaticDownloadAlgorithm {
 
                 Log.d(TAG, "Performing auto-dl of undownloaded episodes");
 
+                Set<String> active = DownloadServiceInterface.get().getActiveDownloadUrls(context);
+                if (active == null) {
+                    return;
+                }
+                List<String> downloaded = DBReader.getDownloadedEpisodeUrls();
+                Set<String> requested = new HashSet<>(downloaded);
+                requested.addAll(active);
+                int limit = UserPreferences.getEpisodeCacheSize();
+                int remaining = limit == UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED
+                        ? Integer.MAX_VALUE : limit - countPending(active, downloaded);
+                if (remaining <= 0) {
+                    return;
+                }
                 boolean globalAutoDownloadEnabled = UserPreferences.isEnableAutodownloadGlobal();
                 boolean autoDownloadQueueEnabled = UserPreferences.isEnableAutodownloadQueue();
                 final List<FeedItem> newItems = DBReader.getAutoDownloadCandidates(
@@ -68,8 +80,6 @@ public class AutomaticDownloadAlgorithm {
                 }
 
                 // filter items that are not auto downloadable
-                Set<String> active = DownloadServiceInterface.get().getActiveDownloadUrls(context);
-                Set<String> requested = new HashSet<>(active);
                 Iterator<FeedItem> it = candidates.iterator();
                 while (it.hasNext()) {
                     FeedItem item = it.next();
@@ -82,17 +92,15 @@ public class AutomaticDownloadAlgorithm {
                     }
                 }
 
-                int episodeSpaceLeft = candidates.size();
-                int limit = UserPreferences.getEpisodeCacheSize();
-                if (limit != UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED && !candidates.isEmpty()) {
-                    int downloaded = DBReader.getTotalEpisodeCount(new FeedItemFilter(FeedItemFilter.DOWNLOADED));
-                    if (active.size() >= limit) {
-                        return;
+                int episodeSpaceLeft = Math.min(remaining, candidates.size());
+                if (limit != UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED && episodeSpaceLeft > 0) {
+                    int available = remaining - downloaded.size();
+                    if (available < episodeSpaceLeft) {
+                        EpisodeCleanupAlgorithmFactory.build().performCleanup(context, episodeSpaceLeft - available);
+                        List<String> afterCleanup = DBReader.getDownloadedEpisodeUrls();
+                        available = limit - countPending(active, afterCleanup) - afterCleanup.size();
                     }
-                    int needed = Math.min(limit, active.size() + candidates.size());
-                    int deleted = EpisodeCleanupAlgorithmFactory.build().makeRoomForEpisodes(context, needed);
-                    int available = Math.max(0, limit - active.size() - downloaded + deleted);
-                    episodeSpaceLeft = Math.min(available, candidates.size());
+                    episodeSpaceLeft = Math.min(episodeSpaceLeft, Math.max(0, available));
                 }
 
                 List<FeedItem> itemsToDownload = candidates.subList(0, episodeSpaceLeft);
@@ -105,6 +113,12 @@ public class AutomaticDownloadAlgorithm {
                 }
             }
         };
+    }
+
+    private static int countPending(Set<String> active, List<String> downloaded) {
+        Set<String> pending = new HashSet<>(active);
+        pending.removeAll(downloaded);
+        return pending.size();
     }
 
     /**

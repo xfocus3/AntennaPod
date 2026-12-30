@@ -35,6 +35,13 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
     private final DownloadServiceInterface service = spy(new DownloadServiceInterfaceStub());
 
     @Test
+    public void skipsSchedulingIfActiveDownloadsAreUnknown() {
+        save(newFeed(2));
+        when(service.getActiveDownloadUrls(context)).thenReturn(null);
+        assertDownloads(2);
+    }
+
+    @Test
     public void reducingLimitBelowDownloadedCountDoesNotScheduleMore() {
         Feed feed = newFeed(3);
         feed.getItems().get(0).getMedia().setDownloaded(true, 1);
@@ -56,6 +63,24 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
         save(feed);
         when(service.getActiveDownloadUrls(context)).thenReturn(Set.of("url2"));
         assertDownloads(2, feed.getItems().get(1));
+    }
+
+    @Test
+    public void completedDownloadStillRunningConsumesOnlyOneSlot() {
+        Feed feed = newFeed(3);
+        feed.getItems().get(2).getMedia().setDownloaded(true, 1);
+        save(feed);
+        when(service.getActiveDownloadUrls(context)).thenReturn(Set.of("url2"));
+        assertDownloads(2, feed.getItems().get(1));
+    }
+
+    @Test
+    public void skipsAnEnclosureAlreadyInTheCache() {
+        Feed feed = newFeed(3);
+        feed.getItems().get(1).getMedia().updateFromOther(feed.getItems().get(2).getMedia());
+        feed.getItems().get(2).getMedia().setDownloaded(true, 1);
+        save(feed);
+        assertDownloads(2, feed.getItems().get(0));
     }
 
     @Test

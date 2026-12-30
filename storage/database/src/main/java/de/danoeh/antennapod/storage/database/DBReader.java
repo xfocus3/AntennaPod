@@ -260,6 +260,20 @@ public final class DBReader {
         }
     }
 
+    public static synchronized List<String> getDownloadedEpisodeUrls() {
+        PodDBAdapter adapter = PodDBAdapter.getInstance();
+        adapter.open();
+        try (Cursor cursor = adapter.getDownloadedEpisodeUrlsCursor()) {
+            List<String> urls = new ArrayList<>(cursor.getCount());
+            while (cursor.moveToNext()) {
+                urls.add(cursor.getString(0));
+            }
+            return urls;
+        } finally {
+            adapter.close();
+        }
+    }
+
     public static synchronized int getTotalEpisodeCount(FeedItemFilter filter) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();

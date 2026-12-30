@@ -1,6 +1,7 @@
 package de.danoeh.antennapod.net.download.service.feed;
 
 import android.content.Context;
+import androidx.annotation.Nullable;
 import androidx.work.Constraints;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
@@ -18,7 +19,6 @@ import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -103,6 +103,7 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     }
 
     @Override
+    @Nullable
     public Set<String> getActiveDownloadUrls(Context context) {
         try {
             List<WorkInfo> workInfos = WorkManager.getInstance(context)
@@ -120,8 +121,11 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
                 }
             }
             return urls;
-        } catch (ExecutionException | InterruptedException e) {
-            return Collections.emptySet();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException e) {
+            return null;
         }
     }
 }

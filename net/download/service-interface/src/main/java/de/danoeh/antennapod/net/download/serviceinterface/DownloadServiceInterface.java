@@ -1,6 +1,7 @@
 package de.danoeh.antennapod.net.download.serviceinterface;
 
 import android.content.Context;
+import androidx.annotation.Nullable;
 import de.danoeh.antennapod.model.download.DownloadStatus;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
@@ -58,5 +59,6 @@ public abstract class DownloadServiceInterface {
         return isDownloadingEpisode(url) ? currentDownloads.get(url).getProgress() : -1;
     }
 
+    @Nullable
     public abstract Set<String> getActiveDownloadUrls(Context context);
 }
