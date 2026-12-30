@@ -55,7 +55,7 @@ public class PodDBAdapter {
 
     private static final String TAG = "PodDBAdapter";
     public static final String DATABASE_NAME = "Antennapod.db";
-    public static final int VERSION = 3110000;
+    public static final int VERSION = 3130000;
 
     /**
      * Maximum number of arguments for IN-operator.
@@ -72,6 +72,7 @@ public class PodDBAdapter {
     public static final String KEY_DOWNLOAD_URL = "download_url";
     public static final String KEY_PUBDATE = "pubDate";
     public static final String KEY_READ = "read";
+    public static final String KEY_INBOX_DISMISSED = "inbox_dismissed";
     public static final String KEY_DURATION = "duration";
     public static final String KEY_POSITION = "position";
     public static final String KEY_SIZE = "filesize";
@@ -185,6 +186,7 @@ public class PodDBAdapter {
             + TABLE_NAME_FEED_ITEMS + " (" + TABLE_PRIMARY_KEY
             + KEY_TITLE + " TEXT," + KEY_PUBDATE + " INTEGER,"
             + KEY_READ + " INTEGER," + KEY_LINK + " TEXT,"
+            + KEY_INBOX_DISMISSED + " INTEGER DEFAULT 0,"
             + KEY_DESCRIPTION + " TEXT," + KEY_PAYMENT_LINK + " TEXT,"
             + KEY_MEDIA + " INTEGER," + KEY_FEED + " INTEGER,"
             + KEY_HAS_CHAPTERS + " INTEGER," + KEY_ITEM_IDENTIFIER + " TEXT,"
@@ -758,13 +760,17 @@ public class PodDBAdapter {
      * @param resetMediaPosition Should the postition of the media item be reset?
      * @param items              List of items to upgrade
      */
-    public void setFeedItemsRead(int played, boolean resetMediaPosition, List<FeedItem> items) {
+    public void setFeedItemsRead(int played, boolean resetMediaPosition, List<FeedItem> items,
+                                 boolean dismissed) {
         try {
             db.beginTransactionNonExclusive();
             ContentValues values = new ContentValues();
             for (FeedItem item : items) {
                 values.clear();
                 values.put(KEY_READ, played);
+                if (dismissed || played == FeedItem.NEW) {
+                    values.put(KEY_INBOX_DISMISSED, dismissed);
+                }
                 db.update(TABLE_NAME_FEED_ITEMS, values, KEY_ID + "=?", new String[]{String.valueOf(item.getId())});
 
                 if (resetMediaPosition && item.hasMedia()) {
@@ -1107,6 +1113,9 @@ public class PodDBAdapter {
 
     public void setFeedItems(int oldState, int newState, long feedId) {
         String sql = "UPDATE " + TABLE_NAME_FEED_ITEMS + " SET " + KEY_READ + "=" + newState;
+        if (oldState == FeedItem.NEW && newState == FeedItem.UNPLAYED) {
+            sql += ", " + KEY_INBOX_DISMISSED + "=1";
+        }
         if (feedId > 0) {
             sql += " WHERE " + KEY_FEED + "=" + feedId;
         }
