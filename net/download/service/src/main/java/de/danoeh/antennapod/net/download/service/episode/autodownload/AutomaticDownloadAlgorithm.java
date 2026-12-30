@@ -7,8 +7,10 @@ import android.os.BatteryManager;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedItemFilter;
@@ -66,31 +68,31 @@ public class AutomaticDownloadAlgorithm {
                 }
 
                 // filter items that are not auto downloadable
+                Set<String> active = DownloadServiceInterface.get().getActiveDownloadUrls(context);
+                Set<String> requested = new HashSet<>(active);
                 Iterator<FeedItem> it = candidates.iterator();
                 while (it.hasNext()) {
                     FeedItem item = it.next();
                     if (!item.isAutoDownloadEnabled()
                             || item.isDownloaded()
                             || !item.hasMedia()
-                            || item.getFeed().isLocalFeed()) {
+                            || item.getFeed().isLocalFeed()
+                            || !requested.add(item.getMedia().getDownloadUrl())) {
                         it.remove();
                     }
                 }
 
-                int autoDownloadableEpisodes = candidates.size();
-                int downloadedEpisodes = DBReader.getTotalEpisodeCount(new FeedItemFilter(FeedItemFilter.DOWNLOADED));
-                downloadedEpisodes += DownloadServiceInterface.get().getNumberOfActiveDownloads(context);
-                int deletedEpisodes = EpisodeCleanupAlgorithmFactory.build()
-                        .makeRoomForEpisodes(context, autoDownloadableEpisodes);
-                boolean cacheIsUnlimited =
-                        UserPreferences.getEpisodeCacheSize() == UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED;
-                int episodeCacheSize = UserPreferences.getEpisodeCacheSize();
-
-                int episodeSpaceLeft;
-                if (cacheIsUnlimited || episodeCacheSize >= downloadedEpisodes + autoDownloadableEpisodes) {
-                    episodeSpaceLeft = autoDownloadableEpisodes;
-                } else {
-                    episodeSpaceLeft = episodeCacheSize - (downloadedEpisodes - deletedEpisodes);
+                int episodeSpaceLeft = candidates.size();
+                int limit = UserPreferences.getEpisodeCacheSize();
+                if (limit != UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED && !candidates.isEmpty()) {
+                    int downloaded = DBReader.getTotalEpisodeCount(new FeedItemFilter(FeedItemFilter.DOWNLOADED));
+                    if (active.size() >= limit) {
+                        return;
+                    }
+                    int needed = Math.min(limit, active.size() + candidates.size());
+                    int deleted = EpisodeCleanupAlgorithmFactory.build().makeRoomForEpisodes(context, needed);
+                    int available = Math.max(0, limit - active.size() - downloaded + deleted);
+                    episodeSpaceLeft = Math.min(available, candidates.size());
                 }
 
                 List<FeedItem> itemsToDownload = candidates.subList(0, episodeSpaceLeft);
