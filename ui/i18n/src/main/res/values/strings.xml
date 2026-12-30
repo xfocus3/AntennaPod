@@ -143,6 +143,8 @@
     <string name="close_label">Close</string>
     <string name="retry_label">Retry</string>
     <string name="auto_download_label">Download automatically</string>
+    <string name="auto_download_oldest_first">Download oldest episodes first</string>
+    <string name="auto_download_oldest_first_summary">Include older unplayed episodes outside the inbox. The download limit applies across all podcasts.</string>
     <string name="feed_volume_adapdation">Volume adaptation</string>
     <string name="feed_volume_adaptation_summary">Turn volume for episodes of this podcast up or down: %1$s</string>
     <string name="feed_volume_reduction_off">No adaptation</string>

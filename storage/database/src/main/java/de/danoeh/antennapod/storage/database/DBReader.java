@@ -246,10 +246,21 @@ public final class DBReader {
     @NonNull
     public static synchronized List<FeedItem> getAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
                                                                          boolean includeQueue) {
+        return getAutoDownloadCandidates(globalAutoDownloadEnabled, includeQueue, false, 0, -1);
+    }
+
+    public static List<FeedItem> getOldestAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
+                                                                 int offset, int limit) {
+        return getAutoDownloadCandidates(globalAutoDownloadEnabled, false, true, offset, limit);
+    }
+
+    private static synchronized List<FeedItem> getAutoDownloadCandidates(boolean globalAutoDownloadEnabled,
+            boolean includeQueue, boolean oldestFirst, int offset, int limit) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
         try (FeedItemCursor cursor = new FeedItemCursor(
-                adapter.getAutoDownloadCandidatesCursor(globalAutoDownloadEnabled, includeQueue))) {
+                adapter.getAutoDownloadCandidatesCursor(globalAutoDownloadEnabled, includeQueue,
+                        oldestFirst, offset, limit))) {
             List<FeedItem> items = extractItemlistFromCursor(cursor);
             if (!items.isEmpty()) {
                 loadFeedDataOfFeedItemList(items);

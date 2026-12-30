@@ -372,6 +372,10 @@ public class DBWriter {
      * @param items    FeedItem objects that should be added to the queue.
      */
     public static Future<?> addQueueItem(final Context context, final FeedItem... items) {
+        return addQueueItem(context, false, items);
+    }
+
+    public static Future<?> addQueueItem(Context context, boolean automatic, FeedItem... items) {
         return runOnDbThread(() -> {
             if (items.length < 1) {
                 return;
@@ -393,6 +397,10 @@ public class DBWriter {
                     continue;
                 } else if (!item.hasMedia()) {
                     continue;
+                }
+                if (automatic && item.getFeed().getPreferences() != null
+                        && item.getFeed().getPreferences().isAutoDownloadOldestFirst()) {
+                    insertPosition = afterOlderEpisodes(queue, item, insertPosition);
                 }
                 queue.add(insertPosition, item);
                 events.add(QueueEvent.added(item, insertPosition));
@@ -416,6 +424,17 @@ public class DBWriter {
             adapter.close();
             AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
         });
+    }
+
+    private static int afterOlderEpisodes(List<FeedItem> queue, FeedItem item, int position) {
+        for (int i = queue.size() - 1; i >= position; i--) {
+            FeedItem queued = queue.get(i);
+            if (queued.getFeedId() == item.getFeedId() && (queued.getPubDate() == null
+                    || (item.getPubDate() != null && !queued.getPubDate().after(item.getPubDate())))) {
+                return i + 1;
+            }
+        }
+        return position;
     }
 
     /**

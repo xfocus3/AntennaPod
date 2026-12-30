@@ -45,11 +45,15 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
     }
 
     public void download(Context context, FeedItem item) {
-        downloadAll(context, Collections.singletonList(item));
+        downloadAll(context, Collections.singletonList(item), false);
     }
 
     @Override
     public void downloadAll(Context context, List<FeedItem> items) {
+        downloadAll(context, items, true);
+    }
+
+    private void downloadAll(Context context, List<FeedItem> items, boolean automatic) {
         LinkedHashSet<FeedItem> toEnqueue = new LinkedHashSet<>();
         if (UserPreferences.enqueueDownloadedEpisodes()) {
             for (FeedItem item : items) {
@@ -58,7 +62,7 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
                 }
             }
             if (!toEnqueue.isEmpty()) {
-                DBWriter.addQueueItem(context, toEnqueue.toArray(new FeedItem[0]));
+                DBWriter.addQueueItem(context, automatic, toEnqueue.toArray(new FeedItem[0]));
             }
         }
         for (FeedItem item : items) {

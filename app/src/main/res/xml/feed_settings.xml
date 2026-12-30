@@ -85,6 +85,12 @@
             android:key="includeAutoDownload"
             android:title="@string/auto_download_label" />
 
+        <SwitchPreferenceCompat
+            android:key="autoDownloadOldestFirst"
+            android:persistent="false"
+            android:summary="@string/auto_download_oldest_first_summary"
+            android:title="@string/auto_download_oldest_first" />
+
         <Preference
             android:key="episodeFilter"
             android:summary="@string/episode_filters_description"

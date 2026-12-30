@@ -5,12 +5,15 @@ import androidx.preference.PreferenceManager;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import de.danoeh.antennapod.model.feed.Feed;
+import de.danoeh.antennapod.model.feed.FeedFilter;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.model.feed.VolumeAdaptionSetting;
 import de.danoeh.antennapod.net.common.NetworkUtils;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterfaceStub;
+import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.storage.database.DBWriter;
 import de.danoeh.antennapod.storage.database.PodDBAdapter;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import org.junit.Test;
@@ -22,6 +25,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
@@ -64,6 +69,62 @@ public class AutoDownloadCapacityTest extends DbReaderTest.TestBase {
         feed.getItems().get(1).getMedia().updateFromOther(feed.getItems().get(2).getMedia());
         save(feed);
         assertDownloads(UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED, feed.getItems().get(2), feed.getItems().get(0));
+    }
+
+    @Test
+    public void oldestFirstPersistsPerPodcastAndIncludesUnplayedArchive() {
+        Feed history = newFeed(3);
+        history.getPreferences().setAutoDownloadOldestFirst(true);
+        history.getItems().forEach(item -> item.setPlayed(false));
+        history.getItems().get(2).setNew();
+        save(history);
+        Feed control = newFeed(5);
+        control.getItems().forEach(item -> item.setPlayed(false));
+        control.getItems().get(3).setNew();
+        control.getItems().get(4).setNew();
+        save(control);
+        PodDBAdapter.tearDownTests();
+
+        assertTrue(DBReader.getFeed(history.getId(), false, 0, 0).getPreferences().isAutoDownloadOldestFirst());
+        assertFalse(DBReader.getFeed(control.getId(), false, 0, 0).getPreferences().isAutoDownloadOldestFirst());
+        assertDownloads(4, control.getItems().get(4), control.getItems().get(3),
+                history.getItems().get(0), history.getItems().get(1));
+    }
+
+    @Test
+    public void oldestFirstSkipsDismissedPlayedDisabledAndActiveEpisodes() throws Exception {
+        Feed feed = newFeed(6);
+        feed.getPreferences().setAutoDownloadOldestFirst(true);
+        List<FeedItem> items = feed.getItems();
+        items.get(1).setPlayed(true);
+        items.get(2).disableAutoDownload();
+        items.get(4).setPlayed(false);
+        save(feed);
+        DBWriter.removeFromInbox(List.of(items.get(0))).get();
+        when(service.getActiveDownloadUrls(context)).thenReturn(Set.of("url3"));
+        assertDownloads(2, items.get(4));
+    }
+
+    @Test
+    public void oldestFirstFiltersBeforeApplyingTheLimitAcrossPages() {
+        Feed feed = newFeed(55);
+        feed.getPreferences().setAutoDownloadOldestFirst(true);
+        feed.getPreferences().setFilter(new FeedFilter("", "excluded", 60));
+        List<FeedItem> items = feed.getItems();
+        items.subList(0, 50).forEach(item -> item.setTitle("Excluded"));
+        items.get(50).getMedia().setDuration(30000);
+        items.get(51).getMedia().setDownloaded(true, 1);
+        save(feed);
+        assertDownloads(3, items.get(52), items.get(53));
+    }
+
+    @Test
+    public void oldestFirstDoesNotEnableDisabledFeed() {
+        Feed feed = newFeed(2);
+        feed.getPreferences().setAutoDownloadOldestFirst(true);
+        feed.getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.DISABLED);
+        save(feed);
+        assertDownloads(UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED);
     }
 
     private Feed newFeed(int size) {

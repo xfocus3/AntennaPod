@@ -26,6 +26,7 @@ import de.danoeh.antennapod.net.common.NetworkUtils;
  */
 public class AutomaticDownloadAlgorithm {
     private static final String TAG = "DownloadAlgorithm";
+    private static final int ARCHIVE_PAGE_SIZE = 50;
 
     /**
      * Looks for undownloaded episodes in the queue or list of new items and request a download if
@@ -82,8 +83,13 @@ public class AutomaticDownloadAlgorithm {
                     }
                 }
 
-                int episodeSpaceLeft = candidates.size();
                 int limit = UserPreferences.getEpisodeCacheSize();
+                int maxRequests = limit == UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED
+                        ? Integer.MAX_VALUE : limit - active.size();
+                if (candidates.size() < maxRequests) {
+                    addOldestEpisodes(candidates, requested, globalAutoDownloadEnabled, maxRequests);
+                }
+                int episodeSpaceLeft = candidates.size();
                 if (limit != UserPreferences.EPISODE_CACHE_SIZE_UNLIMITED && !candidates.isEmpty()) {
                     int downloaded = DBReader.getTotalEpisodeCount(new FeedItemFilter(FeedItemFilter.DOWNLOADED));
                     if (active.size() >= limit) {
@@ -103,6 +109,25 @@ public class AutomaticDownloadAlgorithm {
                 }
             }
         };
+    }
+
+    private void addOldestEpisodes(List<FeedItem> candidates, Set<String> requested, boolean globalEnabled,
+                                   int maxRequests) {
+        for (int offset = 0; candidates.size() < maxRequests; offset += ARCHIVE_PAGE_SIZE) {
+            List<FeedItem> page = DBReader.getOldestAutoDownloadCandidates(globalEnabled, offset, ARCHIVE_PAGE_SIZE);
+            for (FeedItem item : page) {
+                if (item.getFeed().getPreferences().getFilter().shouldAutoDownload(item)
+                        && requested.add(item.getMedia().getDownloadUrl())) {
+                    candidates.add(item);
+                    if (candidates.size() == maxRequests) {
+                        return;
+                    }
+                }
+            }
+            if (page.size() < ARCHIVE_PAGE_SIZE) {
+                return;
+            }
+        }
     }
 
     /**

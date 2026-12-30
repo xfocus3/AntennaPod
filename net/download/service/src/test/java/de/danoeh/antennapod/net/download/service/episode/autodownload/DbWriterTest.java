@@ -279,6 +279,23 @@ public class DbWriterTest {
     }
 
     @Test
+    public void refillFollowsOlderQueuedEpisodesEvenWhenAddingToFront() throws Exception {
+        UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.FRONT);
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem older = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        FeedItem next = DBReader.getFeedItem(feed.getItems().get(1).getId());
+        FeedItem manual = DBReader.getFeedItem(feed.getItems().get(2).getId());
+        next.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        manual.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        withPodDB(adapter -> adapter.setQueue(List.of(older)));
+
+        DBWriter.addQueueItem(context, true, next).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(next, DBReader.getNextInQueue(older));
+        DBWriter.addQueueItem(context, manual).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(List.of(manual, older, next), DBReader.getQueue());
+    }
+
+    @Test
     public void downloadBatchKeepsQueueOrderAndExistingEntries() {
         UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.FRONT);
         List<FeedItem> items = DbTestUtils.saveFeedlist(1, 3, true).get(0).getItems();
