@@ -1107,23 +1107,15 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
-    public void setFeedItems(int oldState, int newState) {
-        setFeedItems(oldState, newState, 0);
-    }
-
-    public void setFeedItems(int oldState, int newState, long feedId) {
-        String sql = "UPDATE " + TABLE_NAME_FEED_ITEMS + " SET " + KEY_READ + "=" + newState;
-        if (oldState == FeedItem.NEW && newState == FeedItem.UNPLAYED) {
-            sql += ", " + KEY_INBOX_DISMISSED + "=1";
-        }
+    public void removeFromInbox(long feedId) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_READ, FeedItem.UNPLAYED);
+        values.put(KEY_INBOX_DISMISSED, true);
+        String where = KEY_READ + "=" + FeedItem.NEW;
         if (feedId > 0) {
-            sql += " WHERE " + KEY_FEED + "=" + feedId;
+            where += " AND " + KEY_FEED + "=" + feedId;
         }
-        if (FeedItem.NEW <= oldState && oldState <= FeedItem.PLAYED) {
-            sql += feedId > 0 ? " AND " : " WHERE ";
-            sql += KEY_READ + "=" + oldState;
-        }
-        db.execSQL(sql);
+        db.update(TABLE_NAME_FEED_ITEMS, values, where, null);
     }
 
     public final Cursor getEpisodesCursor(int offset, int limit, FeedItemFilter filter, SortOrder sortOrder) {

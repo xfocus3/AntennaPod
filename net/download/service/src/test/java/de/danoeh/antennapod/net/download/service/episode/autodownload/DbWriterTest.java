@@ -175,12 +175,17 @@ public class DbWriterTest {
         withPodDB(adapter -> adapter.setCompleteFeed(feed));
         DBWriter.removeFromInbox(List.of(items.get(0))).get(TIMEOUT, TimeUnit.SECONDS);
         DBWriter.markItemsPlayed(FeedItem.UNPLAYED, false, List.of(items.get(1))).get(TIMEOUT, TimeUnit.SECONDS);
+        Feed control = DbTestUtils.saveFeedlist(1, 1, true).get(0);
+        FeedItem untouched = control.getItems().get(0);
+        untouched.setNew();
+        withPodDB(adapter -> adapter.setCompleteFeed(control));
         DBWriter.removeFeedNewFlag(feed.getId()).get(TIMEOUT, TimeUnit.SECONDS);
+        assertTrue(DBReader.getFeedItem(untouched.getId()).isNew());
         assertEquals(List.of(items.get(0).getId(), items.get(2).getId()), dismissedIds());
         DBWriter.markItemsPlayed(FeedItem.NEW, false, List.of(items.get(0))).get(TIMEOUT, TimeUnit.SECONDS);
         assertEquals(List.of(items.get(2).getId()), dismissedIds());
         DBWriter.removeAllNewFlags().get(TIMEOUT, TimeUnit.SECONDS);
-        assertEquals(List.of(items.get(0).getId(), items.get(2).getId()), dismissedIds());
+        assertEquals(List.of(items.get(0).getId(), items.get(2).getId(), untouched.getId()), dismissedIds());
     }
 
     private List<Long> dismissedIds() {
