@@ -1,6 +1,7 @@
 package de.danoeh.antennapod.net.download.serviceinterface;
 
 import android.content.Context;
+import androidx.lifecycle.LifecycleOwner;
 import de.danoeh.antennapod.model.download.DownloadStatus;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
@@ -26,7 +27,7 @@ public abstract class DownloadServiceInterface {
         DownloadServiceInterface.impl = impl;
     }
 
-    public void setCurrentDownloads(Map<Long, DownloadStatus> currentDownloads) {
+    protected void setCurrentDownloads(Map<Long, DownloadStatus> currentDownloads) {
         this.currentDownloads = currentDownloads;
     }
 
@@ -65,4 +66,6 @@ public abstract class DownloadServiceInterface {
     }
 
     public abstract int getNumberOfActiveDownloads(Context context);
+
+    public abstract void observeDownloads(Context context, LifecycleOwner lifecycleOwner);
 }
