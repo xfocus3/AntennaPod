@@ -14,6 +14,7 @@ import androidx.work.WorkManager;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import de.danoeh.antennapod.model.feed.FeedItemFilter;
+import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.net.download.service.feed.DownloadServiceInterfaceImpl;
 import de.danoeh.antennapod.net.download.serviceinterface.AutoDownloadManager;
@@ -283,6 +284,76 @@ public class DbWriterTest {
         assertFalse(media.isDownloaded());
         assertNull(media.getLocalFileUrl());
         Awaitility.await().timeout(2, TimeUnit.SECONDS).until(() -> DBReader.getQueue().isEmpty());
+    }
+
+    @Test
+    public void insertsOlderDownloadsBeforeNewerQueuedEpisodesAtBack() throws Exception {
+        UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.BACK);
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem oldest = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        oldest.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        oldest.getFeed().getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.ENABLED);
+        withPodDB(adapter -> adapter.setQueue(List.of(feed.getItems().get(2), feed.getItems().get(1))));
+
+        DBWriter.addQueueItem(context, true, oldest).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(feed.getItems(), DBReader.getQueue());
+    }
+
+    @Test
+    public void downloadsStayAfterThePlayingEpisode() throws Exception {
+        UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.AFTER_CURRENTLY_PLAYING);
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem first = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        FeedItem second = DBReader.getFeedItem(feed.getItems().get(1).getId());
+        FeedItem playing = DBReader.getFeedItem(feed.getItems().get(2).getId());
+        first.getFeed().getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.ENABLED);
+        first.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        withPodDB(adapter -> adapter.setQueue(List.of(playing)));
+        PlaybackPreferences.writeMediaPlaying(playing.getMedia());
+        try {
+            DBWriter.addQueueItem(context, true, first, second).get(TIMEOUT, TimeUnit.SECONDS);
+            assertEquals(List.of(playing, first, second), DBReader.getQueue());
+            assertEquals(first, DBReader.getNextInQueue(playing));
+        } finally {
+            PlaybackPreferences.writeNoMediaPlaying();
+        }
+    }
+
+    @Test
+    public void reorderQueuedEpisodesWithoutAddingOthers() throws Exception {
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem first = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        FeedItem second = DBReader.getFeedItem(feed.getItems().get(1).getId());
+        first.getFeed().getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.ENABLED);
+        first.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        withPodDB(adapter -> adapter.setQueue(List.of(second, first)));
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        prefs.edit().putBoolean("prefEnqueueDownloaded", false).commit();
+        try {
+            DBWriter.addQueueItem(context, true, first, second, feed.getItems().get(2))
+                    .get(TIMEOUT, TimeUnit.SECONDS);
+            assertEquals(List.of(first, second), DBReader.getQueue());
+        } finally {
+            prefs.edit().remove("prefEnqueueDownloaded").commit();
+        }
+    }
+
+    @Test
+    public void refillFollowsOlderQueuedEpisodesEvenWhenAddingToFront() throws Exception {
+        UserPreferences.setEnqueueLocation(UserPreferences.EnqueueLocation.FRONT);
+        Feed feed = DbTestUtils.saveFeedlist(1, 3, true).get(0);
+        FeedItem older = DBReader.getFeedItem(feed.getItems().get(0).getId());
+        FeedItem next = DBReader.getFeedItem(feed.getItems().get(1).getId());
+        FeedItem manual = DBReader.getFeedItem(feed.getItems().get(2).getId());
+        next.getFeed().getPreferences().setAutoDownload(FeedPreferences.AutoDownloadSetting.ENABLED);
+        next.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        manual.getFeed().getPreferences().setAutoDownloadOldestFirst(true);
+        withPodDB(adapter -> adapter.setQueue(List.of(older)));
+
+        DBWriter.addQueueItem(context, true, next).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(next, DBReader.getNextInQueue(older));
+        DBWriter.addQueueItem(context, manual).get(TIMEOUT, TimeUnit.SECONDS);
+        assertEquals(List.of(manual, older, next), DBReader.getQueue());
     }
 
     @Test

@@ -60,6 +60,7 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
     private static final String EXTRA_FEED_ID = "de.danoeh.antennapod.extra.feedId";
     private static final String PREF_EPISODE_FILTER = "episodeFilter";
     private static final String PREF_AUTODOWNLOAD = "includeAutoDownload";
+    private static final String PREF_OLDEST_FIRST = "autoDownloadOldestFirst";
     private static final String PREF_SCREEN = "feedSettingsScreen";
     private static final String PREF_AUTHENTICATION = "authentication";
     private static final String PREF_AUTO_DELETE = "autoDelete";
@@ -272,6 +273,13 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
             updateNewEpisodesActionSummary();
             return false;
         });
+        SwitchPreferenceCompat oldestFirst = findPreference(PREF_OLDEST_FIRST);
+        oldestFirst.setChecked(feedPreferences.isAutoDownloadOldestFirst());
+        oldestFirst.setOnPreferenceChangeListener((preference, newValue) -> {
+            feedPreferences.setAutoDownloadOldestFirst(Boolean.TRUE.equals(newValue));
+            DBWriter.setFeedPreferences(feedPreferences);
+            return true;
+        });
         findPreference(PREF_TAGS).setOnPreferenceClickListener(preference -> {
             TagSettingsDialog.newInstance(Collections.singletonList(feedPreferences))
                     .show(getChildFragmentManager(), TagSettingsDialog.TAG);
@@ -367,6 +375,7 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
         }
         boolean enabled = feed.getPreferences().isAutoDownload(UserPreferences.isEnableAutodownloadGlobal());
         findPreference(PREF_EPISODE_FILTER).setVisible(enabled);
+        findPreference(PREF_OLDEST_FIRST).setVisible(enabled && !feed.isLocalFeed());
         ListPreference autoDownloadPreference = findPreference(PREF_AUTODOWNLOAD);
         String summary = switch (feedPreferences.getAutoDownload()) {
             case GLOBAL -> getString(R.string.global_default_with_value,

@@ -12,6 +12,7 @@ import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 import de.danoeh.antennapod.net.download.service.episode.EpisodeDownloadWorker;
 import de.danoeh.antennapod.storage.database.DBWriter;
+import de.danoeh.antennapod.storage.database.FeedItemPermutors;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
@@ -60,17 +61,26 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
 
     private void downloadAll(Context context, List<FeedItem> items, boolean automatic) {
         LinkedHashSet<FeedItem> toEnqueue = new LinkedHashSet<>();
+        boolean reorder = false;
         for (FeedItem item : items) {
+            if (automatic && FeedItemPermutors.downloadsOldestFirst(item)) {
+                reorder = true;
+            }
             if (!item.isDownloaded() && shouldEnqueue(item)) {
                 toEnqueue.add(item);
             }
         }
-        if (!toEnqueue.isEmpty()) {
+        if (reorder) {
+            DBWriter.addQueueItem(context, true, items.toArray(new FeedItem[0]));
+        } else if (!toEnqueue.isEmpty()) {
             DBWriter.addQueueItem(context, automatic, toEnqueue.toArray(new FeedItem[0]));
         }
         for (FeedItem item : items) {
             if (!item.isDownloaded()) {
                 OneTimeWorkRequest.Builder request = getRequest(item, toEnqueue.contains(item));
+                if (automatic && FeedItemPermutors.downloadsOldestFirst(item)) {
+                    request.addTag(WORK_TAG_OLDEST_FIRST);
+                }
                 request.setConstraints(getConstraints());
                 WorkManager.getInstance(context).enqueueUniqueWork(WORK_TAG_MEDIA_ID + item.getMedia().getId(),
                         ExistingWorkPolicy.KEEP, request.build());

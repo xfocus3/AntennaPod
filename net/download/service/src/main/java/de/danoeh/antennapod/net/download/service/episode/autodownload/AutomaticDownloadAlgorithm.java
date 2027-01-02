@@ -17,6 +17,7 @@ import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
 import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.storage.database.FeedItemPermutors;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import de.danoeh.antennapod.net.common.NetworkUtils;
 
@@ -53,31 +54,22 @@ public class AutomaticDownloadAlgorithm {
 
                 boolean globalAutoDownloadEnabled = UserPreferences.isEnableAutodownloadGlobal();
                 boolean autoDownloadQueueEnabled = UserPreferences.isEnableAutodownloadQueue();
-                final List<FeedItem> newItems = DBReader.getAutoDownloadCandidates(
-                        globalAutoDownloadEnabled, autoDownloadQueueEnabled);
                 final List<FeedItem> candidates = new ArrayList<>();
-
-                for (FeedItem newItem : newItems) {
-                    FeedPreferences feedPrefs = newItem.getFeed().getPreferences();
-                    boolean shouldAdd = (autoDownloadQueueEnabled && newItem.isTagged(FeedItem.TAG_QUEUE))
-                            || (feedPrefs.isAutoDownload(globalAutoDownloadEnabled)
-                            && feedPrefs.getFilter().shouldAutoDownload(newItem));
-                    if (shouldAdd) {
-                        candidates.add(newItem);
-                    }
-                }
+                Set<Long> oldestFirst = new HashSet<>();
 
                 // filter items that are not auto downloadable
-                Iterator<FeedItem> it = candidates.iterator();
-                while (it.hasNext()) {
-                    FeedItem item = it.next();
-                    if (!item.isAutoDownloadEnabled()
-                            || item.isDownloaded()
-                            || !item.hasMedia()
-                            || item.getFeed().isLocalFeed()) {
-                        it.remove();
+                for (FeedItem item : DBReader.getAutoDownloadCandidates(globalAutoDownloadEnabled,
+                        autoDownloadQueueEnabled)) {
+                    FeedPreferences feedPrefs = item.getFeed().getPreferences();
+                    boolean queued = autoDownloadQueueEnabled && item.isTagged(FeedItem.TAG_QUEUE);
+                    if (queued || feedPrefs.getFilter().shouldAutoDownload(item)) {
+                        candidates.add(item);
+                        if (FeedItemPermutors.downloadsOldestFirst(item)) {
+                            oldestFirst.add(item.getFeedId());
+                        }
                     }
                 }
+                FeedItemPermutors.orderOldestFirst(candidates, oldestFirst, true);
 
                 List<FeedItem> itemsToDownload = prepareDownloads(context, candidates);
                 if (!itemsToDownload.isEmpty()) {

@@ -104,6 +104,7 @@ public class FeedPreferences implements Serializable {
     private FeedFilter filter;
     private long feedID;
     private AutoDownloadSetting autoDownload;
+    private boolean autoDownloadOldestFirst;
     private boolean keepUpdated;
     private AutoDeleteAction autoDeleteAction;
     private VolumeAdaptionSetting volumeAdaptionSetting;
@@ -210,6 +211,14 @@ public class FeedPreferences implements Serializable {
      */
     public AutoDownloadSetting getAutoDownload() {
         return this.autoDownload;
+    }
+
+    public boolean isAutoDownloadOldestFirst() {
+        return autoDownloadOldestFirst;
+    }
+
+    public void setAutoDownloadOldestFirst(boolean oldestFirst) {
+        autoDownloadOldestFirst = oldestFirst;
     }
 
     public void setAutoDownload(AutoDownloadSetting setting) {

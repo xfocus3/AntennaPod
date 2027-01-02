@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 public class EpisodeDownloadWorker extends Worker {
     private static final String TAG = "EpisodeDownloadWorker";
@@ -98,6 +99,13 @@ public class EpisodeDownloadWorker extends Worker {
         } catch (Exception e) {
             e.printStackTrace();
             result = Result.failure();
+        }
+        if (result.equals(Result.failure()) && getTags().contains(DownloadServiceInterface.WORK_TAG_OLDEST_FIRST)) {
+            long retryAfter = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1);
+            DBWriter.deferAutoDownload(media.getItem().getId(), retryAfter);
+            if (getTags().contains(DownloadServiceInterface.WORK_DATA_WAS_QUEUED)) {
+                DBWriter.removeQueueItem(getApplicationContext(), false, media.getItem());
+            }
         }
         if (result.equals(Result.failure()) && downloader != null) {
             FileUtils.deleteQuietly(new File(downloader.getDownloadRequest().getDestination()));

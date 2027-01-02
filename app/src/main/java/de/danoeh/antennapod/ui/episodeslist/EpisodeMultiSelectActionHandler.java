@@ -20,6 +20,7 @@ import de.danoeh.antennapod.net.sync.serviceinterface.EpisodeAction;
 import de.danoeh.antennapod.net.sync.serviceinterface.SynchronizationQueue;
 import de.danoeh.antennapod.playback.service.PlaybackController;
 import de.danoeh.antennapod.storage.database.DBWriter;
+import de.danoeh.antennapod.storage.database.FeedItemPermutors;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.storage.preferences.PlaybackPreferences;
 import de.danoeh.antennapod.storage.preferences.SynchronizationSettings;
@@ -161,6 +162,10 @@ public class EpisodeMultiSelectActionHandler {
                 DBWriter.deleteFeedMediaOfItem(activity, feedItem.getMedia());
             } else if (DownloadServiceInterface.get().isDownloadingEpisode(feedItem.getMedia())) {
                 countHasMedia++;
+                if (FeedItemPermutors.downloadsOldestFirst(feedItem)) {
+                    feedItem.disableAutoDownload();
+                    DBWriter.setFeedItem(feedItem, false);
+                }
                 DownloadServiceInterface.get().cancel(activity, feedItem.getMedia());
             }
         }

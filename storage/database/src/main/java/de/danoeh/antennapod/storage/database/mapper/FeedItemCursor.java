@@ -23,6 +23,7 @@ public class FeedItemCursor extends CursorWrapper {
     private final int indexRead;
     private final int indexItemIdentifier;
     private final int indexAutoDownload;
+    private final int indexRetryAutoDownloadAfter;
     private final int indexImageUrl;
     private final int indexPodcastIndexChapterUrl;
     private final int indexSocialInteractUrl;
@@ -45,6 +46,7 @@ public class FeedItemCursor extends CursorWrapper {
         indexRead = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_READ);
         indexItemIdentifier = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_ITEM_IDENTIFIER);
         indexAutoDownload = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_AUTO_DOWNLOAD_ENABLED);
+        indexRetryAutoDownloadAfter = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_RETRY_AUTO_DOWNLOAD_AFTER);
         indexImageUrl = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_IMAGE_URL);
         indexPodcastIndexChapterUrl = cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_PODCASTINDEX_CHAPTER_URL);
         indexMediaId = cursor.getColumnIndexOrThrow(PodDBAdapter.SELECT_KEY_MEDIA_ID);
@@ -76,6 +78,7 @@ public class FeedItemCursor extends CursorWrapper {
                 getString(indexPodcastIndexTranscriptType),
                 getString(indexPodcastIndexTranscriptUrl),
                 getString(indexSocialInteractUrl));
+        item.setRetryAutoDownloadAfter(getLong(indexRetryAutoDownloadAfter));
         if (!isNull(indexMediaId)) {
             item.setMedia(feedMediaCursor.getFeedMedia());
         }

@@ -24,6 +24,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -392,10 +393,14 @@ public class DBWriter {
             ItemEnqueuePositionCalculator positionCalculator = new ItemEnqueuePositionCalculator(location);
             FeedMedia currentlyPlaying = DBReader.getFeedMedia(PlaybackPreferences.getCurrentlyPlayingFeedMediaId());
             int insertPosition = positionCalculator.calcPosition(queue, currentlyPlaying);
+            Set<Long> oldestFirst = new HashSet<>();
             for (FeedItem item : items) {
+                if (automatic && FeedItemPermutors.downloadsOldestFirst(item)) {
+                    oldestFirst.add(item.getFeedId());
+                }
                 if (itemListContains(queue, item.getId())) {
                     continue;
-                } else if (!item.hasMedia()) {
+                } else if (!item.hasMedia() || (automatic && !UserPreferences.enqueueDownloadedEpisodes())) {
                     continue;
                 }
                 if (automatic && location == UserPreferences.EnqueueLocation.RANDOM && !updatedItems.isEmpty()) {
@@ -411,7 +416,14 @@ public class DBWriter {
                 }
                 insertPosition++;
             }
-            if (!updatedItems.isEmpty()) {
+            int current = currentlyPlaying == null ? -1 : indexInItemList(queue, currentlyPlaying.getItem().getId());
+            boolean reordered = !UserPreferences.isQueueKeepSorted()
+                    && FeedItemPermutors.orderOldestFirst(queue.subList(current + 1, queue.size()), oldestFirst, false);
+            if (reordered) {
+                events.clear();
+                events.add(QueueEvent.sorted(queue));
+            }
+            if (reordered || !updatedItems.isEmpty()) {
                 applySortOrder(queue, events);
                 adapter.setQueue(queue);
                 for (QueueEvent event : events) {
@@ -421,7 +433,9 @@ public class DBWriter {
                 DBWriter.markItemsPlayed(FeedItem.UNPLAYED, false, markAsUnplayed);
             }
             adapter.close();
-            AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
+            if (!automatic || !updatedItems.isEmpty()) {
+                AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
+            }
         });
     }
 
@@ -518,6 +532,10 @@ public class DBWriter {
                     continue;
                 }
                 queue.remove(position);
+                if (performAutoDownload && item.getPlayState() == FeedItem.UNPLAYED
+                        && FeedItemPermutors.downloadsOldestFirst(item)) {
+                    adapter.markRemovedFromQueue(itemId);
+                }
                 item.removeTag(FeedItem.TAG_QUEUE);
                 events.add(QueueEvent.removed(item));
                 updatedItems.add(item);
@@ -667,6 +685,18 @@ public class DBWriter {
     @NonNull
     public static Future<?> markItemsPlayed(int played, boolean resetMediaPosition, List<FeedItem> items) {
         return markItemsPlayed(played, resetMediaPosition, items, false);
+    }
+
+    public static Future<?> deferAutoDownload(long itemId, long until) {
+        return runOnDbThread(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.deferAutoDownload(itemId, until);
+            } finally {
+                adapter.close();
+            }
+        });
     }
 
     public static Future<?> removeFromInbox(List<FeedItem> items) {

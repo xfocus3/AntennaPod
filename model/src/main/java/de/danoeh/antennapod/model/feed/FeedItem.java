@@ -70,6 +70,7 @@ public class FeedItem implements Serializable {
     private String imageUrl;
 
     private boolean autoDownloadEnabled = true;
+    private long retryAutoDownloadAfter;
 
     /**
      * Any tags assigned to this item
@@ -396,6 +397,14 @@ public class FeedItem implements Serializable {
 
     public boolean hasChapters() {
         return hasChapters;
+    }
+
+    public long getRetryAutoDownloadAfter() {
+        return retryAutoDownloadAfter;
+    }
+
+    public void setRetryAutoDownloadAfter(long retryAutoDownloadAfter) {
+        this.retryAutoDownloadAfter = retryAutoDownloadAfter;
     }
 
     public void disableAutoDownload() {

@@ -12,7 +12,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
+import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
@@ -21,6 +23,46 @@ import de.danoeh.antennapod.storage.preferences.UserPreferences;
  * Provides method for sorting the a list of {@link FeedItem} according to rules.
  */
 public class FeedItemPermutors {
+
+    public static boolean downloadsOldestFirst(FeedItem item) {
+        Feed feed = item.getFeed();
+        return feed != null && feed.getState() == Feed.STATE_SUBSCRIBED && feed.getPreferences() != null
+                && feed.getPreferences().isAutoDownloadOldestFirst()
+                && feed.getPreferences().isAutoDownload(UserPreferences.isEnableAutodownloadGlobal());
+    }
+
+    public static boolean orderOldestFirst(List<FeedItem> items, Set<Long> feedIds, boolean prioritizeUntried) {
+        if (feedIds.isEmpty()) {
+            return false;
+        }
+        Map<Long, List<FeedItem>> byFeed = new HashMap<>();
+        for (FeedItem item : items) {
+            if (feedIds.contains(item.getFeedId())) {
+                if (!byFeed.containsKey(item.getFeedId())) {
+                    byFeed.put(item.getFeedId(), new ArrayList<>());
+                }
+                byFeed.get(item.getFeedId()).add(item);
+            }
+        }
+        for (List<FeedItem> episodes : byFeed.values()) {
+            Collections.sort(episodes, (left, right) -> {
+                if (prioritizeUntried && left.getRetryAutoDownloadAfter() != right.getRetryAutoDownloadAfter()) {
+                    return Long.compare(right.getRetryAutoDownloadAfter(), left.getRetryAutoDownloadAfter());
+                }
+                int byDate = pubDate(right).compareTo(pubDate(left));
+                return byDate != 0 ? byDate : Long.compare(right.getId(), left.getId());
+            });
+        }
+        boolean changed = false;
+        for (int i = 0; i < items.size(); i++) {
+            List<FeedItem> episodes = byFeed.get(items.get(i).getFeedId());
+            if (episodes != null) {
+                FeedItem next = episodes.remove(episodes.size() - 1);
+                changed |= items.set(i, next) != next;
+            }
+        }
+        return changed;
+    }
 
     /**
      * Returns a Permutor that sorts a list appropriate to the given sort order.

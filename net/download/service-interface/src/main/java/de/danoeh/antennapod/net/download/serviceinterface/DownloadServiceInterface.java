@@ -13,6 +13,7 @@ import java.util.Set;
 
 public abstract class DownloadServiceInterface {
     public static final String WORK_TAG = "episodeDownload";
+    public static final String WORK_TAG_OLDEST_FIRST = "oldestFirstDownload";
     public static final String WORK_TAG_MEDIA_ID = "mediaId:";
     public static final String WORK_DATA_PROGRESS = "progress";
     public static final String WORK_DATA_MEDIA_ID = "media_id";

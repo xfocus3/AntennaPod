@@ -55,7 +55,7 @@ public class PodDBAdapter {
 
     private static final String TAG = "PodDBAdapter";
     public static final String DATABASE_NAME = "Antennapod.db";
-    public static final int VERSION = 3130000;
+    public static final int VERSION = 3130001;
 
     /**
      * Maximum number of arguments for IN-operator.
@@ -72,7 +72,10 @@ public class PodDBAdapter {
     public static final String KEY_DOWNLOAD_URL = "download_url";
     public static final String KEY_PUBDATE = "pubDate";
     public static final String KEY_READ = "read";
+    public static final String KEY_AUTO_DOWNLOAD_OLDEST_FIRST = "auto_download_oldest_first";
+    public static final String KEY_RETRY_AUTO_DOWNLOAD_AFTER = "retry_auto_download_after";
     public static final String KEY_INBOX_DISMISSED = "inbox_dismissed";
+    public static final String KEY_QUEUE_DISMISSED = "queue_dismissed";
     public static final String KEY_DURATION = "duration";
     public static final String KEY_POSITION = "position";
     public static final String KEY_SIZE = "filesize";
@@ -160,6 +163,7 @@ public class PodDBAdapter {
             + KEY_TYPE + " TEXT,"
             + KEY_FEED_IDENTIFIER + " TEXT,"
             + KEY_AUTO_DOWNLOAD_ENABLED + " INTEGER DEFAULT 1,"
+            + KEY_AUTO_DOWNLOAD_OLDEST_FIRST + " INTEGER DEFAULT 0,"
             + KEY_USERNAME + " TEXT,"
             + KEY_PASSWORD + " TEXT,"
             + KEY_INCLUDE_FILTER + " TEXT DEFAULT '',"
@@ -187,6 +191,8 @@ public class PodDBAdapter {
             + KEY_TITLE + " TEXT," + KEY_PUBDATE + " INTEGER,"
             + KEY_READ + " INTEGER," + KEY_LINK + " TEXT,"
             + KEY_INBOX_DISMISSED + " INTEGER DEFAULT 0,"
+            + KEY_QUEUE_DISMISSED + " INTEGER DEFAULT 0,"
+            + KEY_RETRY_AUTO_DOWNLOAD_AFTER + " INTEGER DEFAULT 0,"
             + KEY_DESCRIPTION + " TEXT," + KEY_PAYMENT_LINK + " TEXT,"
             + KEY_MEDIA + " INTEGER," + KEY_FEED + " INTEGER,"
             + KEY_HAS_CHAPTERS + " INTEGER," + KEY_ITEM_IDENTIFIER + " TEXT,"
@@ -285,6 +291,7 @@ public class PodDBAdapter {
             + TABLE_NAME_FEED_ITEMS + "." + KEY_ITEM_IDENTIFIER + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_IMAGE_URL + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_AUTO_DOWNLOAD_ENABLED + ", "
+            + TABLE_NAME_FEED_ITEMS + "." + KEY_RETRY_AUTO_DOWNLOAD_AFTER + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_CHAPTER_URL + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_SOCIAL_INTERACT_URL + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_TRANSCRIPT_TYPE + ", "
@@ -329,6 +336,7 @@ public class PodDBAdapter {
             + TABLE_NAME_FEEDS + "." + KEY_NEXT_PAGE_LINK + ", "
             + TABLE_NAME_FEEDS + "." + KEY_LAST_UPDATE_FAILED + ", "
             + TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_ENABLED + ", "
+            + TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_OLDEST_FIRST + ", "
             + TABLE_NAME_FEEDS + "." + KEY_KEEP_UPDATED + ", "
             + TABLE_NAME_FEEDS + "." + KEY_USERNAME + ", "
             + TABLE_NAME_FEEDS + "." + KEY_PASSWORD + ", "
@@ -499,6 +507,7 @@ public class PodDBAdapter {
         }
         ContentValues values = new ContentValues();
         values.put(KEY_AUTO_DOWNLOAD_ENABLED, prefs.getAutoDownload().code);
+        values.put(KEY_AUTO_DOWNLOAD_OLDEST_FIRST, prefs.isAutoDownloadOldestFirst());
         values.put(KEY_KEEP_UPDATED, prefs.getKeepUpdated());
         values.put(KEY_AUTO_DELETE_ACTION, prefs.getAutoDeleteAction().code);
         values.put(KEY_FEED_VOLUME_ADAPTION, prefs.getVolumeAdaptionSetting().toInteger());
@@ -768,6 +777,9 @@ public class PodDBAdapter {
             for (FeedItem item : items) {
                 values.clear();
                 values.put(KEY_READ, played);
+                if (played == FeedItem.NEW) {
+                    values.put(KEY_QUEUE_DISMISSED, false);
+                }
                 if (dismissed || played == FeedItem.NEW) {
                     values.put(KEY_INBOX_DISMISSED, dismissed);
                 }
@@ -1107,6 +1119,18 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
+    public void markRemovedFromQueue(long itemId) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_QUEUE_DISMISSED, true);
+        db.update(TABLE_NAME_FEED_ITEMS, values, KEY_ID + "=" + itemId, null);
+    }
+
+    public void deferAutoDownload(long itemId, long until) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_RETRY_AUTO_DOWNLOAD_AFTER, until);
+        db.update(TABLE_NAME_FEED_ITEMS, values, KEY_ID + "=" + itemId, null);
+    }
+
     public void removeFromInbox(long feedId) {
         removeFromInbox(KEY_READ + "=" + FeedItem.NEW + " AND " + KEY_FEED + "=" + feedId);
     }
@@ -1135,26 +1159,29 @@ public class PodDBAdapter {
         String feedAutoDownloadCondition = globalAutoDownloadEnabled
                 ? "!=" + FeedPreferences.AutoDownloadSetting.DISABLED.code
                 : "=" + FeedPreferences.AutoDownloadSetting.ENABLED.code;
-        String feedHasAutoDownload = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
-                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
-                + " WHERE " + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED
-                + " AND " + KEY_AUTO_DOWNLOAD_ENABLED + feedAutoDownloadCondition + ")";
-        String feedIsNotLocal = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
-                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
-                + " WHERE " + KEY_DOWNLOAD_URL + " IS NULL OR " + KEY_DOWNLOAD_URL
-                + " NOT LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')";
+        String feedHasAutoDownload = TABLE_NAME_FEEDS + "." + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED
+                + " AND " + TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_ENABLED + feedAutoDownloadCondition;
+        String feedUrl = TABLE_NAME_FEEDS + "." + KEY_DOWNLOAD_URL;
         String queueCondition = includeQueue ? " OR " + SELECT_KEY_IS_IN_QUEUE : "";
         String queueJoin = includeQueue ? " LEFT JOIN " + TABLE_NAME_QUEUE
                 + " ON " + TABLE_NAME_QUEUE + "." + KEY_FEEDITEM + "=" + TABLE_NAME_FEED_ITEMS + "." + KEY_ID : "";
         String queueOrder = includeQueue ? TABLE_NAME_QUEUE + "." + KEY_ID + " ASC, " : "";
+        String oldestFirst = TABLE_NAME_FEEDS + "." + KEY_AUTO_DOWNLOAD_OLDEST_FIRST;
+        String state = TABLE_NAME_FEED_ITEMS + "." + KEY_READ;
+        String date = TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE;
         final String query = SELECT_FEED_ITEMS_AND_MEDIA + queueJoin
+                + " JOIN " + TABLE_NAME_FEEDS + " ON " + TABLE_NAME_FEEDS + "." + KEY_ID
+                + "=" + TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
                 + " WHERE " + TABLE_NAME_FEED_ITEMS + "." + KEY_AUTO_DOWNLOAD_ENABLED + "!=0"
                 + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_ID + " IS NOT NULL"
                 + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_DATE + "=0"
-                + " AND " + feedIsNotLocal
-                + " AND ((" + TABLE_NAME_FEED_ITEMS + "." + KEY_READ + "=" + FeedItem.NEW
-                + " AND " + feedHasAutoDownload + ")" + queueCondition + ")"
-                + " ORDER BY " + queueOrder + TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE + " DESC";
+                + " AND (" + oldestFirst + "=0 OR " + KEY_RETRY_AUTO_DOWNLOAD_AFTER + "<=" + System.currentTimeMillis()
+                + ") AND (" + feedUrl + " IS NULL OR " + feedUrl + " NOT LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')"
+                + " AND ((" + feedHasAutoDownload + " AND (" + state + "=" + FeedItem.NEW
+                + " OR (" + oldestFirst + "=1 AND " + state + "=" + FeedItem.UNPLAYED
+                + " AND " + KEY_INBOX_DISMISSED + "=0 AND (" + KEY_QUEUE_DISMISSED + "=0 OR "
+                + SELECT_KEY_IS_IN_QUEUE + "))))" + queueCondition + ")"
+                + " ORDER BY " + queueOrder + date + " DESC, " + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " ASC";
         return db.rawQuery(query, null);
     }
 
