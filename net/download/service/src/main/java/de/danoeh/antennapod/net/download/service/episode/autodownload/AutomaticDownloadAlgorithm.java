@@ -82,9 +82,7 @@ public class AutomaticDownloadAlgorithm {
                 if (!itemsToDownload.isEmpty()) {
                     Log.d(TAG, "Enqueueing " + itemsToDownload.size() + " items for download");
 
-                    for (FeedItem episode : itemsToDownload) {
-                        DownloadServiceInterface.get().download(context, episode);
-                    }
+                    DownloadServiceInterface.get().downloadAutomatically(context, itemsToDownload);
                 }
             }
         };

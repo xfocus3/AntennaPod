@@ -7,6 +7,7 @@ import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,6 +41,12 @@ public abstract class DownloadServiceInterface {
      * Download when device seems fit.
      */
     public abstract void download(Context context, FeedItem item);
+
+    public void downloadAutomatically(Context context, List<FeedItem> items) {
+        for (FeedItem item : items) {
+            download(context, item);
+        }
+    }
 
     public abstract void cancel(Context context, FeedMedia media);
 
