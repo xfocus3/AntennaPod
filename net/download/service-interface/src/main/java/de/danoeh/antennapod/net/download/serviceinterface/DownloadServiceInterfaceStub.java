@@ -1,6 +1,7 @@
 package de.danoeh.antennapod.net.download.serviceinterface;
 
 import android.content.Context;
+import androidx.lifecycle.LifecycleOwner;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 
@@ -28,5 +29,9 @@ public class DownloadServiceInterfaceStub extends DownloadServiceInterface {
     @Override
     public Set<Long> getActiveDownloadIds(Context context) {
         return Collections.emptySet();
+    }
+
+    @Override
+    public void observeDownloads(Context context, LifecycleOwner lifecycleOwner) {
     }
 }

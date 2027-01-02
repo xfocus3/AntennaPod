@@ -2,6 +2,7 @@ package de.danoeh.antennapod.net.download.service.feed;
 
 import android.content.Context;
 import androidx.annotation.Nullable;
+import androidx.lifecycle.LifecycleOwner;
 import androidx.work.Constraints;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
@@ -10,6 +11,8 @@ import androidx.work.OneTimeWorkRequest;
 import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
+import de.danoeh.antennapod.event.EpisodeDownloadEvent;
+import de.danoeh.antennapod.model.download.DownloadStatus;
 import de.danoeh.antennapod.net.download.service.episode.EpisodeDownloadWorker;
 import de.danoeh.antennapod.storage.database.DBWriter;
 import de.danoeh.antennapod.model.feed.FeedItem;
@@ -18,9 +21,12 @@ import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterfa
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import org.greenrobot.eventbus.EventBus;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -133,5 +139,47 @@ public class DownloadServiceInterfaceImpl extends DownloadServiceInterface {
         } catch (ExecutionException | NumberFormatException e) {
             return null;
         }
+    }
+
+    @Override
+    public void observeDownloads(Context context, LifecycleOwner lifecycleOwner) {
+        WorkManager.getInstance(context)
+                .getWorkInfosByTagLiveData(DownloadServiceInterface.WORK_TAG)
+                .observe(lifecycleOwner, this::updateCurrentDownloads);
+    }
+
+    private void updateCurrentDownloads(List<WorkInfo> workInfos) {
+        Map<Long, DownloadStatus> updatedEpisodes = new HashMap<>();
+        for (WorkInfo workInfo : workInfos) {
+            Long mediaId = null;
+            for (String tag : workInfo.getTags()) {
+                if (tag.startsWith(DownloadServiceInterface.WORK_TAG_MEDIA_ID)) {
+                    mediaId = Long.parseLong(tag.substring(DownloadServiceInterface.WORK_TAG_MEDIA_ID.length()));
+                }
+            }
+            if (mediaId == null) {
+                continue;
+            }
+            int status;
+            if (workInfo.getState() == WorkInfo.State.RUNNING) {
+                status = DownloadStatus.STATE_RUNNING;
+            } else if (workInfo.getState() == WorkInfo.State.ENQUEUED
+                    || workInfo.getState() == WorkInfo.State.BLOCKED) {
+                status = DownloadStatus.STATE_QUEUED;
+            } else {
+                status = DownloadStatus.STATE_COMPLETED;
+            }
+            int progress = workInfo.getProgress().getInt(DownloadServiceInterface.WORK_DATA_PROGRESS, -1);
+            if (progress == -1 && status != DownloadStatus.STATE_COMPLETED) {
+                status = DownloadStatus.STATE_QUEUED;
+                progress = 0;
+            }
+            if (updatedEpisodes.containsKey(mediaId) && status == DownloadStatus.STATE_COMPLETED) {
+                continue; // In case of a duplicate, prefer running/queued over completed
+            }
+            updatedEpisodes.put(mediaId, new DownloadStatus(status, progress));
+        }
+        setCurrentDownloads(updatedEpisodes);
+        EventBus.getDefault().postSticky(new EpisodeDownloadEvent(updatedEpisodes));
     }
 }
